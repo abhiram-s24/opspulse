@@ -1,40 +1,25 @@
-const cron = require('node-cron');
-const Service = require('../models/Service');
-const CheckResult = require('../models/CheckResult');
-const { checkUrl } = require('../services/healthCheck.service');
-const { applyCheckResult } = require('../services/incident.service');
+const axios = require('axios');
 
-let isRunning = false; // overlap guard
-let task = null; // prevents registering the job twice
-
-async function runDueChecks() {
-  if (isRunning) return;
-  isRunning = true;
+// Pings a URL once. Never throws: failures are returned as status "down".
+async function checkUrl(service) {
+  const started = Date.now();
   try {
-    const now = Date.now();
-    const services = await Service.find({ isActive: true });
-    const due = services.filter(
-      (s) => !s.lastCheckedAt || now - s.lastCheckedAt.getTime() >= s.intervalMin * 60 * 1000
-    );
-    await Promise.allSettled(
-      due.map(async (service) => {
-        const result = await checkUrl(service);
-        await CheckResult.create({ service: service._id, ...result });
-        await applyCheckResult(service, result.status);
-      })
-    );
+    const res = await axios.get(service.url, {
+      timeout: 10000,
+      maxRedirects: 3,
+      validateStatus: () => true, // we judge the status code ourselves
+    });
+    const responseMs = Date.now() - started;
+    const up = res.status === service.expectedStatus;
+    return {
+      status: up ? 'up' : 'down',
+      statusCode: res.status,
+      responseMs,
+      error: up ? null : `Unexpected status ${res.status}`,
+    };
   } catch (err) {
-    console.error('Health check run failed:', err.message);
-  } finally {
-    isRunning = false;
+    return { status: 'down', statusCode: null, responseMs: Date.now() - started, error: err.code || err.message };
   }
 }
 
-function startHealthCheckJob() {
-  if (task) return task;
-  task = cron.schedule('* * * * *', runDueChecks); // every minute
-  console.log('Health check job scheduled (every minute)');
-  return task;
-}
-
-module.exports = { startHealthCheckJob, runDueChecks };
+module.exports = { checkUrl };
