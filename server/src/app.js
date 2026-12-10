@@ -20,6 +20,7 @@ app.get('/api/health', (req, res) => {
 });
 
 app.use('/api/auth', require('./routes/auth.routes'));
+app.use('/api/services', require('./routes/service.routes'));
 
 app.use(notFound);
 app.use(errorHandler);
