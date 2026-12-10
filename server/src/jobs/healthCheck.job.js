@@ -13,16 +13,22 @@ async function runDueChecks() {
   try {
     const now = Date.now();
     const services = await Service.find({ isActive: true });
+    // 5s tolerance: a cron tick lands slightly before a full interval has passed
     const due = services.filter(
-      (s) => !s.lastCheckedAt || now - s.lastCheckedAt.getTime() >= s.intervalMin * 60 * 1000
+      (s) => !s.lastCheckedAt || now - s.lastCheckedAt.getTime() >= s.intervalMin * 60 * 1000 - 5000
     );
-    await Promise.allSettled(
+
+    const results = await Promise.allSettled(
       due.map(async (service) => {
         const result = await checkUrl(service);
         await CheckResult.create({ service: service._id, ...result });
         await applyCheckResult(service, result.status);
       })
     );
+
+    results.forEach((r) => {
+      if (r.status === 'rejected') console.error('Check failed:', r.reason?.message || r.reason);
+    });
   } catch (err) {
     console.error('Health check run failed:', err.message);
   } finally {
