@@ -19,7 +19,7 @@ app.get('/api/health', (req, res) => {
   res.json({ success: true, message: 'OpsPulse API is running' });
 });
 
-// Routes will be mounted here later
+app.use('/api/auth', require('./routes/auth.routes'));
 
 app.use(notFound);
 app.use(errorHandler);
