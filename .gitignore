@@ -4,3 +4,4 @@ dist
 coverage
 .DS_Store
 server/src/expect
+server/src/expect
