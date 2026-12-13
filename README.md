@@ -4,77 +4,72 @@
 
 A service uptime and incident tracker. Register the URLs you care about, and OpsPulse checks them automatically, records response times, and opens an incident when a service keeps failing.
 
-## The problem it solves
-
-Small teams often don't know a service is down until a user complains, and they have no record of what happened. OpsPulse monitors services, keeps a history, and tracks incidents with severity and notes.
-
 ## Features
 
 - **Auth:** register and log in with JWT. Each user only sees their own data.
 - **Services:** create, edit and delete monitored URLs (name, URL, check interval, expected status code).
 - **Automated health checks:** a cron job runs every minute, checks services that are due, and stores status and response time.
-- **Incidents:** opens automatically after 3 consecutive failures and closes when the service recovers. Users can change severity and add notes.
+- **Incidents:** opens automatically after 3 consecutive failures and closes when the service recovers. Severity and notes can be edited.
 - **Dashboard:** up/down cards, response-time chart (Recharts), paginated check history.
-- **Filters and pagination** on checks and incidents.
-- **Security:** bcrypt password hashing, helmet, rate limiting, CORS allowlist, zod validation, and an SSRF guard that rejects localhost and private IP addresses.
+- **Security:** bcrypt, helmet, rate limiting, CORS allowlist, zod validation, and an SSRF guard that rejects localhost and private IPs.
 
 ## Tech stack
 
-| Layer | Technology |
-|---|---|
-| Database | MongoDB Atlas, Mongoose |
-| Backend | Node.js, Express 5, node-cron, axios, zod, jsonwebtoken, bcryptjs |
-| Frontend | React (Vite), React Router, Axios, Recharts |
-| Testing | Jest, Supertest |
-| CI | GitHub Actions |
+MongoDB Atlas + Mongoose, Node.js + Express 5, React (Vite) + Recharts, node-cron, zod, JWT, Jest + Supertest, GitHub Actions.
 
 ## Architecture
 
-```
-opspulse/
-├── client/                 React app (Vite)
-│   └── src/
-│       ├── api/            axios instance and API calls
-│       ├── context/        AuthContext
-│       ├── components/     StatusCard, ServiceForm, ResponseChart, ProtectedRoute
-│       └── pages/          Login, Register, Dashboard, ServiceDetail, Incidents
-├── server/
-│   └── src/
-│       ├── config/         env and database connection
-│       ├── models/         User, Service, CheckResult, Incident
-│       ├── routes/         URL to controller mapping
-│       ├── controllers/    HTTP layer
-│       ├── services/       health check and incident logic
-│       ├── jobs/           node-cron scheduler
-│       ├── middleware/     auth, validate, errorHandler
-│       ├── validators/     zod schemas
-│       ├── utils/          ApiError, asyncHandler, urlGuard
-│       └── tests/          Jest and Supertest
-├── docs/                   Code0 log
-└── .github/workflows/      CI
+- `client/`: React app (api, context, components, pages)
+- `server/src/`: config, models, routes, controllers, services (health check and incident logic), jobs (cron), middleware, validators, utils, tests
+- `docs/`: Code0 log
+- `.github/workflows/`: CI
+
+Check flow: cron (every minute) finds due services, `checkUrl` pings them, a `CheckResult` is saved, and `applyCheckResult` updates the failure counter and opens or closes an incident. `CheckResult` has a compound index and a 30-day TTL index.
+
+## Setup and run
+
+Requirements: Node.js 22+, a MongoDB Atlas cluster.
+
+```bash
+git clone https://github.com/abhiram-s24/opspulse.git
+cd opspulse/server && npm install && cp .env.example .env
+cd ../client && npm install
 ```
 
-**Request flow:** React → Express route → `protect` middleware (JWT) → `validate` middleware (zod) → controller → Mongoose.
+Fill `server/.env` (PORT=5001, MONGO_URI, JWT_SECRET, CLIENT_URL=http://localhost:5173) and `client/.env` (VITE_API_URL=http://localhost:5001/api). Port 5001 is used because macOS AirPlay occupies 5000.
 
-**Check flow:** cron (every minute) → find due services → `checkUrl` (axios) → save `CheckResult` → `applyCheckResult` updates the failure counter and opens or closes an incident.
+```bash
+cd server && npm run dev     # terminal 1
+cd client && npm run dev     # terminal 2
+```
 
-**Data model**
+Open http://localhost:5173, register, and add a service such as https://example.com.
 
-- `User`: name, email (unique), hashed password
-- `Service`: owner, name, url, intervalMin, expectedStatus, isActive, lastCheckedAt, consecutiveFailures
-- `CheckResult`: service, status, statusCode, responseMs, error, checkedAt. Has a compound index `{ service, checkedAt }` and a TTL index that deletes records after 30 days.
-- `Incident`: service, owner, startedAt, resolvedAt, severity, notes
+## Testing
 
-## API
+```bash
+cd server && npm test
+```
 
-All error responses use `{ success, message, errors }`.
+14 tests (incident state machine, auth, services, SSRF rejection, cross-user access) pass locally and in CI. API tests use a dedicated `opspulse_test` database and need a `TEST_MONGO_URI` secret in CI.
 
-| Method | Endpoint | Description |
-|---|---|---|
-| POST | `/api/auth/register` | Create an account |
-| POST | `/api/auth/login` | Log in |
-| GET | `/api/auth/me` | Current user (auth) |
-| GET, POST | `/api/services` | List or create services |
-| GET, PUT, DELETE | `/api/services/:id` | One service |
-| GET | `/api/services/:id/checks?page=&limit=&from=&to=` | Paginated check history |
-| GET | `/api/incidents?status=&sever
+## AI development experience (Code0)
+
+Code0 initially showed "Not logged in"; I fixed it with CodeZero: Connect OpenRouter and free models, and never pasted secrets into prompts. Log: `docs/code0-log.md`.
+
+- **Activity 1, project structure:** Code0 proposed a layered structure. I rejected TypeScript, alert rules, Socket.io, Redis, a public status page and per-monitor cron jobs as out of scope, and used one cron job.
+- **Activities 2, 3, 5:** not completed with Code0 in the time available. I verified indexes in Compass and wrote and ran the tests myself.
+- **Activity 4, debugging (real bugs fixed):** AirPlay holding port 5000; circular require hiding `checkUrl`; duplicate server processes creating duplicate checks; cron timing skipping a 1-minute service; CORS origin misconfigured; in-memory MongoDB failing in Jest; CI secret missing.
+
+## Known limitations
+
+- JWT stored in localStorage (XSS exposure).
+- SSRF guard checks hostnames only (DNS rebinding not covered).
+- Cron assumes a single server instance.
+- Not deployed; no screenshots included.
+- Atlas allows 0.0.0.0/0 so CI can connect; protected by the database password.
+- No email or Slack alerts.
+
+## Author
+
+Abhiram Sikakolli
